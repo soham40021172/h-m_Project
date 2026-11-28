@@ -14,7 +14,7 @@ SELECT
         2
     ) AS customer_percentage
 
-FROM reporting.customer_purchase_summary
+FROM reporting.customer_purchase_summary_mv
 
 GROUP BY
     CASE
