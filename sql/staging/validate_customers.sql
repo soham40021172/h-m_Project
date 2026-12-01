@@ -10,10 +10,19 @@ Validate the quality and completeness of customer staging data.
 
 Checks:
 1. Total customer records
-2. Missing values
+2. Missing values, including empty text values
 3. Duplicate customer identifiers
-4. Age validity
-5. Customer status validity
+4. Age range validity
+5. Customer membership status distribution
+6. Fashion news frequency distribution
+7. FN and Active indicator distributions
+8. Customer age distribution
+
+Data quality decisions:
+- customer_id is the candidate primary key.
+- Missing FN and Active values are not assumed to mean FALSE.
+- Missing age values are not imputed.
+- Original staging records are preserved.
 ===============================================================================
 */
 
@@ -23,29 +32,30 @@ Checks:
 -- ============================================================================
 
 SELECT
-
     COUNT(*) AS total_rows,
 
     COUNT(DISTINCT customer_id) AS distinct_customer_ids,
 
     COUNT(*) FILTER (
-        WHERE customer_id IS NULL
+        WHERE NULLIF(BTRIM(customer_id), '') IS NULL
     ) AS missing_customer_ids,
 
     COUNT(*) FILTER (
-        WHERE FN IS NULL
+        WHERE fn IS NULL
     ) AS missing_fn,
 
     COUNT(*) FILTER (
-        WHERE Active IS NULL
+        WHERE active IS NULL
     ) AS missing_active,
 
     COUNT(*) FILTER (
         WHERE club_member_status IS NULL
+           OR BTRIM(club_member_status) = ''
     ) AS missing_club_member_status,
 
     COUNT(*) FILTER (
         WHERE fashion_news_frequency IS NULL
+           OR BTRIM(fashion_news_frequency) = ''
     ) AS missing_fashion_news_frequency,
 
     COUNT(*) FILTER (
@@ -53,22 +63,41 @@ SELECT
     ) AS missing_age,
 
     COUNT(*) FILTER (
-        WHERE postal_code IS NULL
+        WHERE NULLIF(BTRIM(postal_code), '') IS NULL
     ) AS missing_postal_code,
 
     COUNT(*) FILTER (
         WHERE age < 16 OR age > 99
-    ) AS invalid_age_records
+    ) AS age_out_of_observed_range
 
 FROM staging.stg_customers;
 
+
 -- ============================================================================
--- 2. Customer membership status distribution
+-- 2. Check duplicate customer identifiers
 -- ============================================================================
 
 SELECT
+    customer_id,
+    COUNT(*) AS record_count
 
-    club_member_status,
+FROM staging.stg_customers
+
+GROUP BY customer_id
+
+HAVING COUNT(*) > 1
+
+ORDER BY record_count DESC
+
+LIMIT 20;
+
+
+-- ============================================================================
+-- 3. Customer membership status distribution
+-- ============================================================================
+
+SELECT
+    NULLIF(BTRIM(club_member_status), '') AS club_member_status,
 
     COUNT(*) AS customer_count,
 
@@ -80,17 +109,17 @@ SELECT
 
 FROM staging.stg_customers
 
-GROUP BY club_member_status
+GROUP BY NULLIF(BTRIM(club_member_status), '')
 
 ORDER BY customer_count DESC;
 
+
 -- ============================================================================
--- 3. Fashion news frequency distribution
+-- 4. Fashion news frequency distribution
 -- ============================================================================
 
 SELECT
-
-    fashion_news_frequency,
+    NULLIF(BTRIM(fashion_news_frequency), '') AS fashion_news_frequency,
 
     COUNT(*) AS customer_count,
 
@@ -102,18 +131,17 @@ SELECT
 
 FROM staging.stg_customers
 
-GROUP BY fashion_news_frequency
+GROUP BY NULLIF(BTRIM(fashion_news_frequency), '')
 
 ORDER BY customer_count DESC;
 
+
 -- ============================================================================
--- 4. FN and Active indicator distributions
+-- 5. FN and Active indicator distributions
 -- ============================================================================
 
 SELECT
-
     fn,
-
     COUNT(*) AS customer_count
 
 FROM staging.stg_customers
@@ -124,9 +152,7 @@ ORDER BY fn;
 
 
 SELECT
-
     active,
-
     COUNT(*) AS customer_count
 
 FROM staging.stg_customers
@@ -135,12 +161,35 @@ GROUP BY active
 
 ORDER BY active;
 
+
 -- ============================================================================
--- 5. Customer age distribution
+-- 6. Inspect non-standard fashion news frequency values
 -- ============================================================================
 
 SELECT
+    fashion_news_frequency,
+    COUNT(*) AS customer_count
 
+FROM staging.stg_customers
+
+WHERE fashion_news_frequency IS NOT NULL
+  AND BTRIM(fashion_news_frequency) <> ''
+  AND UPPER(BTRIM(fashion_news_frequency)) NOT IN (
+      'NONE',
+      'REGULARLY',
+      'MONTHLY'
+  )
+
+GROUP BY fashion_news_frequency
+
+ORDER BY customer_count DESC;
+
+
+-- ============================================================================
+-- 7. Customer age distribution
+-- ============================================================================
+
+SELECT
     MIN(age) AS minimum_age,
 
     MAX(age) AS maximum_age,
@@ -162,6 +211,21 @@ SELECT
 
     COUNT(*) FILTER (
         WHERE age < 16 OR age > 99
-    ) AS invalid_age
+    ) AS age_out_of_observed_range
 
 FROM staging.stg_customers;
+
+
+-- ============================================================================
+-- DATA QUALITY DECISION
+-- ============================================================================
+-- customer_id is the candidate primary key for the customer dimension.
+--
+-- Missing FN and Active values are preserved; they are not interpreted as
+-- FALSE or zero.
+--
+-- Missing ages are preserved as NULL. Mean age is not used for imputation.
+--
+-- Empty membership and fashion-news values are inspected separately.
+--
+-- Original staging records are not deleted.

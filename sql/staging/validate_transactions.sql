@@ -14,6 +14,17 @@ Checks:
 3. Missing values
 4. Invalid prices
 5. Invalid sales channel values
+6. Sales channel distribution
+7. Price distribution
+8. Transaction distribution by year and month
+9. Customer and article referential integrity
+
+Data quality decisions:
+- Preserve every original transaction record.
+- Do not delete repeated combinations without evidence of accidental duplication.
+- The source contains no unique transaction identifier.
+- Price is normalized and must not be presented as INR revenue.
+- Sales channel values are expected to be 1 and 2.
 ===============================================================================
 */
 
@@ -23,7 +34,6 @@ Checks:
 -- ============================================================================
 
 SELECT
-
     COUNT(*) AS total_rows,
 
     MIN(t_dat) AS earliest_transaction_date,
@@ -35,16 +45,15 @@ SELECT
     ) AS missing_dates,
 
     COUNT(*) FILTER (
-        WHERE customer_id IS NULL
+        WHERE NULLIF(BTRIM(customer_id), '') IS NULL
     ) AS missing_customer_ids,
 
     COUNT(*) FILTER (
-        WHERE article_id IS NULL
+        WHERE NULLIF(BTRIM(article_id), '') IS NULL
     ) AS missing_article_ids,
 
     COUNT(*) FILTER (
-        WHERE price IS NULL
-           OR price <= 0
+        WHERE price IS NULL OR price <= 0
     ) AS invalid_prices,
 
     COUNT(*) FILTER (
@@ -62,7 +71,6 @@ FROM staging.stg_transactions;
 -- This is record count, NOT unique customer count or revenue share.
 
 SELECT
-
     sales_channel_id,
 
     COUNT(*) AS transaction_record_count,
@@ -87,7 +95,6 @@ ORDER BY sales_channel_id;
 -- It must NOT be interpreted directly as INR revenue.
 
 SELECT
-
     MIN(price) AS minimum_price,
 
     MAX(price) AS maximum_price,
@@ -101,8 +108,8 @@ SELECT
     ) AS median_price,
 
     COUNT(*) FILTER (
-        WHERE price <= 0
-    ) AS non_positive_prices,
+        WHERE price IS NULL OR price <= 0
+    ) AS invalid_prices,
 
     COUNT(*) FILTER (
         WHERE price > 1
@@ -114,10 +121,8 @@ FROM staging.stg_transactions;
 -- ============================================================================
 -- 4. Validate transaction records by year
 -- ============================================================================
--- Helps identify unexpected gaps or unusual distribution across years.
 
 SELECT
-
     EXTRACT(YEAR FROM t_dat)::INTEGER AS transaction_year,
 
     COUNT(*) AS transaction_record_count,
@@ -136,10 +141,8 @@ ORDER BY transaction_year;
 -- ============================================================================
 -- 5. Validate transaction records by month
 -- ============================================================================
--- Useful for identifying missing months or unusual volume changes.
 
 SELECT
-
     DATE_TRUNC('month', t_dat)::DATE AS transaction_month,
 
     COUNT(*) AS transaction_record_count
@@ -152,12 +155,45 @@ ORDER BY transaction_month;
 
 
 -- ============================================================================
+-- 6. Validate customer and article references
+-- ============================================================================
+-- Identifies transaction records referencing unknown customers or articles.
+-- This can be resource-intensive on the full transaction table.
+
+SELECT
+    COUNT(*) FILTER (
+        WHERE c.customer_id IS NULL
+    ) AS transactions_with_unknown_customers,
+
+    COUNT(*) FILTER (
+        WHERE a.article_id IS NULL
+    ) AS transactions_with_unknown_articles
+
+FROM staging.stg_transactions AS t
+
+LEFT JOIN staging.stg_customers AS c
+    ON t.customer_id = c.customer_id
+
+LEFT JOIN staging.stg_articles AS a
+    ON t.article_id = a.article_id
+
+WHERE c.customer_id IS NULL
+   OR a.article_id IS NULL;
+
+
+-- ============================================================================
 -- DATA QUALITY DECISION
 -- ============================================================================
 -- Preserve all original transaction records.
 --
--- Do not delete repeated combinations.
+-- Do not delete repeated combinations. Repeated combinations are not
+-- automatically proof of accidental duplication.
 --
--- The price column is normalized and should not be presented as INR.
+-- The source has no unique transaction identifier. The warehouse-generated
+-- fact key is a technical key, not a source transaction ID.
+--
+-- The price column is normalized and must not be presented as INR revenue.
 --
 -- Sales channel values are expected to be 1 and 2.
+--
+-- Referential integrity must be checked before loading the fact table.

@@ -1,24 +1,55 @@
 
--- ============================================================
--- H&M Customer Retention & Purchase Intelligence
--- Warehouse: Dimension Table Creation
--- ============================================================
+/*
+===============================================================================
+Project: H&M Customer Retention & Purchase Intelligence
+File: create_dimensions.sql
+Schema: warehouse
 
+Purpose:
+Create the four dimension tables for the H&M analytical warehouse.
+
+Tables:
+1. dim_customer
+2. dim_article
+3. dim_date
+4. dim_sales_channel
+
+Design:
+- Surrogate keys identify warehouse dimension records.
+- Source identifiers are retained as unique business keys.
+- Descriptive attributes are stored in dimension tables.
+===============================================================================
+*/
+
+
+-- ============================================================================
+-- 0. Create warehouse schema
+-- ============================================================================
+
+CREATE SCHEMA IF NOT EXISTS warehouse;
+
+
+-- ============================================================================
 -- 1. Customer Dimension
+-- ============================================================================
+
 CREATE TABLE warehouse.dim_customer (
     customer_key BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     customer_id VARCHAR(64) NOT NULL UNIQUE,
 
-    FN SMALLINT,
-    Active SMALLINT,
+    fn SMALLINT,
+    active SMALLINT,
     club_member_status VARCHAR(30),
     fashion_news_frequency VARCHAR(30),
     age SMALLINT,
-    postal_code VARCHAR(20)
+    postal_code VARCHAR(64)
 );
 
 
+-- ============================================================================
 -- 2. Article Dimension
+-- ============================================================================
+
 CREATE TABLE warehouse.dim_article (
     article_key BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     article_id VARCHAR(20) NOT NULL UNIQUE,
@@ -59,7 +90,10 @@ CREATE TABLE warehouse.dim_article (
 );
 
 
+-- ============================================================================
 -- 3. Date Dimension
+-- ============================================================================
+
 CREATE TABLE warehouse.dim_date (
     date_key INTEGER PRIMARY KEY,
     date_actual DATE NOT NULL UNIQUE,
@@ -76,7 +110,10 @@ CREATE TABLE warehouse.dim_date (
 );
 
 
+-- ============================================================================
 -- 4. Sales Channel Dimension
+-- ============================================================================
+
 CREATE TABLE warehouse.dim_sales_channel (
     channel_key SMALLINT PRIMARY KEY,
     sales_channel_id SMALLINT NOT NULL UNIQUE,
